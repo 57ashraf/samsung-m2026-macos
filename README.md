@@ -14,8 +14,9 @@ One M2026 over USB, on one M1 MacBook Air with macOS 27.3.
 | | Status |
 |---|---|
 | Text, lines, scale | Right on paper |
-| Greys | Tuned from a test sheet printed on that printer; the final version is not checked on paper yet |
-| Two-sided by hand | Checked by software only |
+| Greys | Right on paper, except that the lightest (10%) print a little dark |
+| Two-sided by hand | Right on paper: order, sides and orientation, with a 4-page document |
+| Long jobs (up to 65 pages) | Checked by software only |
 | M2020, M2022 and others that call themselves "M2020 Series" | Not tried. They may well work |
 | Other models | Need changes, see below |
 
@@ -57,7 +58,8 @@ along the way. It is written so that you can point an AI coding tool at this fol
 
 - 600 dpi only. 1200 dpi is left out until it can be checked on the printer.
 - No toner level in System Settings.
-- Two-sided printing is by hand: one side prints, then you put the paper back in.
+- Two-sided printing is by hand. The back sides print first. Then put the whole stack back in the tray
+  just as it came out, printed side down, without flipping or turning it, and the fronts print.
 - Apple has deprecated this kind of driver, so a future macOS may stop supporting it.
 
 ## What is in here
