@@ -1,0 +1,74 @@
+Grey levels (src/document.cpp), applied by build.sh to a copy of the source.
+
+macOS now sends 8-bit grey and the filter turns it into dots with src/halftone.cpp. The dots
+macOS makes itself print far too dark on an M2026. 1-bit pages still work as before.
+
+--- a/src/document.cpp	2026-12-24 15:25:50
++++ b/src/document.cpp	2026-12-24 15:25:50
+@@ -19,12 +19,17 @@
+  * 
+  */
+ #include "document.h"
++#include "halftone.h"
++#include <vector>
+ #include <fcntl.h>
+ #include <math.h>
+ #include "page.h"
+ #include "errlog.h"
+ #include "request.h"
+ 
++// Turns grey levels into dots
++static const Halftone _halftone;
++
+ /*
+  * Constructeur - Destructeur
+  * Init - Uninit
+@@ -72,6 +77,7 @@
+     unsigned long bytesToCopy, marginWidthInB=0, marginHeight=0;
+     unsigned char *line, *planes[4];
+     unsigned char colors;
++    bool grey;
+     Page *page;
+ 
+     // Read the header
+@@ -92,10 +98,12 @@
+     page = new Page;
+     page->setXResolution(header.HWResolution[0]);
+     page->setYResolution(header.HWResolution[1]);
+-    colors = header.cupsColorSpace == CUPS_CSPACE_K ? 1 : 4;
++    // 8-bit grey is turned into dots here; 1-bit black is taken as it comes
++    grey = header.cupsColorSpace == CUPS_CSPACE_SW && header.cupsBitsPerPixel == 8;
++    colors = grey || header.cupsColorSpace == CUPS_CSPACE_K ? 1 : 4;
+     documentWidth = (header.cupsWidth + 7) & ~7;
+     documentHeight = header.cupsHeight;
+-    lineSize = header.cupsBytesPerLine / colors;
++    lineSize = grey ? (header.cupsWidth + 7) / 8 : header.cupsBytesPerLine / colors;
+     pageWidth = ((unsigned long)ceil(page->convertToXResolution(request.
+         printer()->pageWidth())) + 7) & ~7;
+     pageHeight = ceil(page->convertToYResolution(request.printer()->
+@@ -132,6 +140,8 @@
+     pageHeight -= 2*marginHeight;
+     clippingY *= colors;
+     line = new unsigned char[header.cupsBytesPerLine];
++    std::vector<unsigned char> dots(lineSize);
++    unsigned long row = 0;
+     DEBUGMSG(_("Document width=%lu height=%lu"), documentWidth, documentHeight);
+     DEBUGMSG(_("Page width=%lu (%lu) height=%lu"), pageWidth, pageWidthInB, pageHeight);
+     DEBUGMSG(_("Margin width in bytes=%lu height=%lu"), marginWidthInB, marginHeight);
+@@ -165,9 +175,13 @@
+             delete page;
+             return NULL;
+         }
+-        for (unsigned int i=0; i < colors; i++)
+-            memcpy(planes[i] + index + marginWidthInB, line + i * lineSize +
+-                clippingX, bytesToCopy);
++        if (grey) {
++            _halftone.row(line, header.cupsWidth, row++, &dots[0]);
++            memcpy(planes[0] + index + marginWidthInB, &dots[clippingX], bytesToCopy);
++        } else
++            for (unsigned int i=0; i < colors; i++)
++                memcpy(planes[i] + index + marginWidthInB, line + i * lineSize +
++                    clippingX, bytesToCopy);
+         index += pageWidthInB;
+         pageHeight--;
+         documentHeight--;

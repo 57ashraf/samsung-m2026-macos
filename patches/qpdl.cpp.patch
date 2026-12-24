@@ -1,0 +1,32 @@
+Page header (src/qpdl.cpp), applied by build.sh to a copy of the source.
+
+Makes the 17-byte page header the same as the one Samsung's Mac driver sends for one-sided
+600 dpi pages: the duplex byte is 0, and the page size is rounded to the nearest 1/300 inch
+instead of up. Reference: https://github.com/trapped/wifi-printer, which compared its header
+with the output of Samsung's filter and printed on an M2026.
+
+--- a/src/qpdl.cpp
++++ b/src/qpdl.cpp
+@@ -346,8 +346,8 @@
+     paperSource = request.printer()->paperSource();
+     switch (request.duplex()) {
+         case Request::Simplex:
+-            /* Observed a value of 0 for 0x15 printers. */
+-            duplex = (0x15 == page->compression())? 0 : 1;
++            // Samsung's Mac driver sends 0 to the M2020 series
++            duplex = 0;
+             tumble = 0;
+             break;
+         case Request::LongEdge:
+@@ -373,8 +373,9 @@
+             break;
+     }
+ 
+-    width = ceil(300 * (request.printer()->pageWidth() / 72.0));
+-    height = ceil(300 * (request.printer()->pageHeight() / 72.0));
++    // Rounded to the nearest unit, as Samsung's Mac driver does
++    width = floor(300 * (request.printer()->pageWidth() / 72.0) + 0.5);
++    height = floor(300 * (request.printer()->pageHeight() / 72.0) + 0.5);
+ 
+     if (0x15 == page->compression()) {
+         selectedRenderBand = &_renderJBIGBand;

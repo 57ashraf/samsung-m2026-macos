@@ -1,0 +1,5 @@
+Source:  https://github.com/OpenPrinting/splix
+Commit:  5e1d28fdf03b27bac2fe01f0f8bdab8be1b8e516
+Archive: SHA-256 1ee0618e03477cf420e8b0e0b00a61a767b492b04268c574ed9941be3da0d3ab
+Licence: GPL-2.0 (see COPYING)
+Only src/, include/, ppd/ and the licence/credit files are kept, unmodified.

@@ -1,0 +1,111 @@
+/*
+ * Samsung Xpress M2026 for macOS. Compiled by ppdc into m2026.ppd (see build.sh).
+ *
+ * Based on the "M2020 Series" entry of SpliX's samsung.drv.in (GPL-2.0, Aurélien Croc
+ * and contributors). What differs, and why:
+ *   - The filter is given by its full path, outside macOS's own folders.
+ *   - Only paper sizes this printer takes. Dimensions are the ones Samsung's driver sends.
+ *   - 600 dpi only: SpliX's 1200 dpi page header is unconfirmed for this printer.
+ *   - Grey is sent as 8-bit levels instead of ready-made dots.
+ *   - No PowerSave option: SpliX sends it as "@PJL DEFAULT", which would change the
+ *     printer's own saved setting with every job.
+ */
+
+#include <font.defs>
+
+#media "A4/A4" 595 842
+#media "Letter/US Letter" 612 792
+#media "Legal/US Legal" 612 1008
+#media "Executive/Executive" 522 756
+#media "A5/A5" 420 595
+#media "A6/A6" 297 420
+#media "B5/JIS B5" 516 729
+#media "EnvISOB5/ISO B5" 499 709
+#media "Folio/US Folio" 612 936
+#media "Oficio/Oficio" 612 972
+#media "C5/Envelope C5" 459 649
+#media "C6/Envelope C6" 323 459
+#media "DL/Envelope DL" 312 624
+#media "Env10/Envelope #10" 297 684
+#media "Monarch/Envelope Monarch" 279 540
+
+Copyright "GPL-2.0. Based on SpliX, (C) Aurelien Croc and contributors."
+Manufacturer "Samsung"
+ModelName "M2026"
+PCFileName "m2026.ppd"
+// SpliX refuses a PPD whose version is not the one it was built for.
+Version "2.0.0"
+Font *
+
+DriverType custom
+Filter application/vnd.cups-raster 0 /Library/Printers/M2026/rastertoqpdl
+
+// The M2026 calls itself "M2020 Series" over USB.
+Attribute "1284DeviceID" "" "MFG:Samsung;CMD:SPL;MDL:M2020 Series;CLS:PRINTER;"
+Attribute Product "" "(M2020 Series)"
+
+ColorDevice false
+Throughput "20"
+// 8-bit sRGB grey, which ppdc has no name for: the filter makes the dots, see src/halftone.h
+Option "ColorModel/Color Mode" PickOne AnySetup 10
+  *Choice "Gray/Grayscale" "<</cupsColorSpace 18/cupsColorOrder 0/cupsBitsPerColor 8/cupsCompression 17>>setpagedevice"
+Option "Resolution/Resolution" PickOne AnySetup 10
+  *Choice "600dpi/600 DPI" "<</HWResolution[600 600]>>setpagedevice"
+
+HWMargins 12.5 12.5 12.5 12.5
+*MediaSize A4
+MediaSize Letter
+MediaSize Legal
+MediaSize Executive
+MediaSize A5
+MediaSize A6
+MediaSize B5
+MediaSize EnvISOB5
+MediaSize Folio
+MediaSize Oficio
+MediaSize C5
+MediaSize C6
+MediaSize DL
+MediaSize Env10
+MediaSize Monarch
+
+*InputSlot 1 "Auto/Automatic"
+InputSlot 2 "Manual/Manual Feed"
+
+// Two-sided by hand: the printer prints one side, then waits for the paper to be put back.
+Duplex normal
+
+Option "MediaType/Paper Type" PickOne AnySetup 10
+  *Choice "OFF/Printer Default" ""
+  Choice "NORMAL/Plain Paper" ""
+  Choice "THICK/Thick Paper" ""
+  Choice "THIN/Thin Paper" ""
+  Choice "BOND/Bond" ""
+  Choice "CARD/Card Stock" ""
+  Choice "LABEL/Labels" ""
+  Choice "USED/Preprinted" ""
+  Choice "COLOR/Coloured Paper" ""
+  Choice "ENV/Envelope" ""
+  Choice "COTTON/Cotton" ""
+  Choice "RECYCLED/Recycled" ""
+  Choice "ARCHIVE/Archive" ""
+
+Option "EconoMode/Toner Save" PickOne AnySetup 10
+  *Choice "0/Printer Default" ""
+  Choice "ON/On" ""
+  Choice "OFF/Off" ""
+
+Option "TonerDensity/Toner Density" PickOne AnySetup 10
+  Choice "1/Light" ""
+  *Choice "3/Medium" ""
+  Choice "5/Dark" ""
+
+// Read by the filter
+Attribute QPDL QPDLVersion "3"
+Attribute QPDL BandSize "128"
+Attribute QPDL PacketSize "512"
+Attribute QPDL SpecialBandWidth "True"
+Attribute QPDL ManualDuplex "On"
+Attribute General DocHeaderValues "<0><0><1>"
+Attribute PJL BeginPJL "<1B>%-12345X"
+Attribute PJL EndPJL "<09><1B>%-12345X"
