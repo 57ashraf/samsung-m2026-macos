@@ -148,6 +148,13 @@ def test_long(work, ras, count, duplex, repeats, padded=False):
             assert order == want, f"page order {order}"
         else:
             assert body == first, f"run {i + 1} gave different output"
+    # On a busy Mac, too few pages may pile up in a second. Then give it longer.
+    for delay in (4.0, 12.0):
+        if count > 33 and not swapped:
+            job, log = run_filter(work, ras, options, delay=delay)
+            assert not errors(log), errors(log)[:3]
+            assert job.split(b"QPDL\n", 1)[1] == first, "a slower run gave different output"
+            swapped = log.count("swapped to disk")
     assert count <= 33 or swapped, "the test never used temporary files"
     return f"{repeats} runs, up to {swapped} pages kept on disk"
 
