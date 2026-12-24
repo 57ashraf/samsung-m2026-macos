@@ -1,0 +1,126 @@
+"""Tests phone-printing.sh without a phone, a printer or the network, and without turning it on.
+
+Needs the installed driver. Sends AirPrint jobs to ippeveprinter on this Mac only (not announced),
+which hands them to phone-printing.sh, which prints to a temporary queue and stand-in printer.
+"""
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from decode import decode                                # noqa: E402
+from make_pdf import make_pdf                            # noqa: E402
+from print_system import PPD, QUEUE, listen              # noqa: E402
+
+SCRIPT = os.path.join(os.path.dirname(HERE), "phone-printing.sh")
+JOB = """{ OPERATION Print-Job GROUP operation-attributes-tag
+ ATTR charset attributes-charset utf-8  ATTR naturalLanguage attributes-natural-language en
+ ATTR uri printer-uri $uri  ATTR mimeMediaType document-format %s
+ GROUP job-attributes-tag %s
+ FILE $filename  STATUS successful-ok }"""
+
+
+def free_port():
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        return s.getsockname()[1]
+
+
+def main():
+    server, jobs, failed = socket.create_server(("127.0.0.1", 0)), [], 0
+    threading.Thread(target=listen, args=(server, jobs, threading.Event()), daemon=True).start()
+    run = lambda *c, **k: subprocess.run(c, check=True, capture_output=True, text=True, **k)
+    run("lpadmin", "-p", QUEUE, "-E", "-v", f"socket://127.0.0.1:{server.getsockname()[1]}",
+        "-P", PPD, "-o", "printer-is-shared=false", "-o", "printer-error-policy=abort-job")
+    airprint = None
+    try:
+        with tempfile.TemporaryDirectory(suffix=" with space") as work:
+            path = lambda name: os.path.join(work, name)
+            port = free_port()
+            env = {**os.environ, "M2026_QUEUE": QUEUE, "M2026_LOG": path("log"), "M2026_SPOOL": path("spool"),
+                   "M2026_SUPPORT": path("support"), "M2026_PORT": str(port), "M2026_ANNOUNCE": "off"}
+            airprint = subprocess.Popen([SCRIPT, "run"], env=env, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+            for _ in range(100):
+                with socket.socket() as s:
+                    if s.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                time.sleep(.1)
+            # This Mac's address on the network, as a phone would use it. Nothing is sent here.
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                try:
+                    s.connect(("192.0.2.1", 9))
+                    host = s.getsockname()[0]
+                except OSError:
+                    host = "localhost"
+
+            make_pdf(path("a4.pdf"), 595, 842, 2)
+            make_pdf(path("a5.pdf"), 420, 595, 1)
+            make_pdf(path("letter.pdf"), 612, 792, 1)
+            run("sips", "-s", "format", "jpeg", os.path.join(HERE, "..", "test-page-preview.png"),
+                "--out", path("photo.jpg"))
+            media_col = "ATTR collection media-col { MEMBER collection media-size { " \
+                        "MEMBER integer x-dimension 21590 MEMBER integer y-dimension 27940 } }"
+            # ipps is the encrypted connection that iPhones insist on
+            for scheme, name, file, kind, attributes, size, sheets in (
+                    ("ipp", "not encrypted", "a5.pdf", "application/pdf", "ATTR keyword media iso_a5_148x210mm", "A5", 1),
+                    ("ipps", "two pages, no size given", "a4.pdf", "application/pdf", "", "A4", 2),
+                    ("ipps", "A5 by name", "a5.pdf", "application/pdf", "ATTR keyword media iso_a5_148x210mm", "A5", 1),
+                    ("ipps", "Letter by measurements", "letter.pdf", "application/pdf", media_col, "Letter", 1),
+                    ("ipps", "photo", "photo.jpg", "image/jpeg", "ATTR keyword media iso_a4_210x297mm", "A4", 1),
+                    ("ipps", "three copies", "a4.pdf", "application/pdf", "ATTR integer copies 3", "A4", 6)):
+                with open(path("job.test"), "w") as f:
+                    f.write(JOB % (kind, attributes))
+                before = len(jobs)
+                try:
+                    sent = subprocess.run(["ipptool", "-tf", path(file), f"{scheme}://{host}:{port}/ipp/print",
+                                           path("job.test")], capture_output=True, text=True)
+                    assert sent.returncode == 0, sent.stdout[-400:]
+                    deadline = time.time() + 20
+                    while len(jobs) == before and time.time() < deadline:
+                        time.sleep(.1)
+                    assert len(jobs) > before, "nothing arrived; log: " + open(path("log")).read()
+                    _, pages = decode(jobs[-1])
+                    assert {p.name for p in pages} == {size}, {p.name for p in pages}
+                    out = sum(int.from_bytes(p.header[2:4], "big") for p in pages)
+                    assert out == sheets, f"{out} sheets instead of {sheets}"
+                    assert all(any(p.bands.values()) for p in pages), "blank page"
+                    print(f"ok    {name}: {out} sheet(s) of {size}")
+                except Exception as error:
+                    failed += 1
+                    print(f"FAIL  {name}: {type(error).__name__}: {error}")
+
+            # Straight to the script: what it must not pass on
+            before = len(jobs)
+            for name, extra, works in (
+                    ("unknown kind of file is refused", {"CONTENT_TYPE": "image/urf"}, False),
+                    ("raw printer data is refused", {"CONTENT_TYPE": "application/octet-stream"}, False),
+                    ("options hidden in the paper size are dropped",
+                     {"CONTENT_TYPE": "application/pdf", "IPP_MEDIA": "A4 raw job-sheets=secret", "IPP_COPIES": "9999"}, True)):
+                done = subprocess.run([SCRIPT, path("a4.pdf")], env={**env, **extra}, capture_output=True, text=True)
+                good = (done.returncode == 0) == works
+                if works and good:
+                    deadline = time.time() + 20
+                    while len(jobs) == before and time.time() < deadline:
+                        time.sleep(.1)
+                    good = len(jobs) == before + 1 and len(decode(jobs[-1])[1]) == 2
+                failed += not good
+                print(("ok    " if good else "FAIL  ") + name)
+            left = os.listdir(path("spool"))
+            failed += bool(left)
+            print(f"FAIL  documents left behind: {left}" if left else "ok    no documents left behind")
+    finally:
+        if airprint:
+            airprint.kill()
+        subprocess.run(["cancel", "-a", "-x", QUEUE], capture_output=True)
+        run("lpadmin", "-x", QUEUE)
+        server.close()
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

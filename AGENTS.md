@@ -44,6 +44,9 @@ What will need more than settings:
   single page.
 - SpliX's own `cache.cpp` can lose a wake-up and wait forever on jobs of more than about 30 pages.
   It is rare (1 run in 24), so test long jobs many times.
+- iPhones only print over an encrypted connection (`ipps`), so test with that and through the Mac's
+  address on the network, not `localhost`. `ippeveprinter` options `-K` and `-n` each broke this.
+- The menu bar app is AppKit because SwiftUI's macros do not come with the Command Line Tools.
 - After Xcode is installed, `clang` and `/usr/bin/python3` stop until its licence is accepted.
   `export DEVELOPER_DIR=/Library/Developer/CommandLineTools` avoids that.
 - The tests stop a job after 15 seconds. On a very busy Mac, set `STUCK_AFTER=100`.

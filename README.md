@@ -17,6 +17,8 @@ One M2026 over USB, on one M1 MacBook Air with macOS 27.3.
 | Greys | Right on paper, except that the lightest (10%) print a little dark |
 | Two-sided by hand | Right on paper: order, sides and orientation, with a 4-page document |
 | Long jobs (up to 65 pages) | Checked by software only |
+| Printing from a phone | One PDF printed from an iPhone. The rest checked by software only, with AirPrint jobs sent from the Mac itself |
+| Menu bar icon | Its items work through a test option. The question it asks when you quit, and keeping the Mac awake on the charger, have not been tried |
 | M2020, M2022 and others that call themselves "M2020 Series" | Not tried. They may well work |
 | Other models | Need changes, see below |
 
@@ -34,7 +36,7 @@ cd samsung-m2026-macos
 ```
 
 It builds the driver on your Mac, asks for your password to install it, and adds the printer.
-Files go only in `/Library/Printers`.
+The driver's files go only in `/Library/Printers`.
 
 | Command | What it does |
 |---|---|
@@ -44,8 +46,38 @@ Files go only in `/Library/Printers`.
 | `./build.sh` | Builds it again after a change |
 | `/usr/bin/python3 tests/run.py` | Tests without a printer or installation |
 | `/usr/bin/python3 tests/print_system.py` | Tests the installed driver through the print system |
+| `/usr/bin/python3 tests/menu_bar.py` | Tests the menu bar icon without clicking or paper, after `./menu-bar.sh build` |
+| `/usr/bin/python3 tests/phone_printing.py` | Tests phone printing without a phone or a printer |
 
 If the printer disappears after a macOS update, run `./install.sh` again.
+
+## Print from an iPhone or iPad
+
+```bash
+./phone-printing.sh on
+```
+
+The printer then shows up as "Samsung M2026 (Mac)" when you print from a phone on the same Wi-Fi. The
+phone prints to the Mac, and the Mac prints as usual. It is off until you turn it on; `off` stops it
+again (only a small certificate stays, in `~/.cups`) and `status` tells you which it is.
+
+- **Anyone on the same network can print while it is on.** Only use it on a network you trust.
+- The Mac has to be awake, logged in and connected to the printer.
+- One-sided only, because two-sided needs someone to put the paper back in.
+
+## Menu bar icon
+
+```bash
+./menu-bar.sh install
+```
+
+Puts a printer icon at the top right of the screen, so you do not need Terminal. It switches phone
+printing, prints a test page, opens the print queue and shows whether the printer is connected. The icon
+is filled in while phones can print. It goes in your own Applications folder and needs no password;
+`./menu-bar.sh remove` deletes it.
+
+"Keep Mac awake while plugged in" starts ticked: a sleeping Mac cannot be found by phones. It only does
+something while phone printing is on and the charger is connected.
 
 ## Another printer or Mac
 
@@ -69,10 +101,14 @@ along the way. It is written so that you can point an AI coding tool at this fol
 - `src/halftone.cpp`: turns grey levels into dots. The dots macOS makes itself print far too dark.
 - `src/cache.cpp`: replaces SpliX's page cache, which could make long jobs wait forever.
 - `ppd/m2026.drv`: paper sizes and print options.
+- `menu-bar/main.swift`, `menu-bar.sh`: the menu bar icon.
+- `phone-printing.sh`: turns AirPrint for phones on and off, using `ippeveprinter` from macOS.
 
 ## Credits and licence
 
 GPL-2.0 (see `LICENSE`), like SpliX, by Aurélien Croc and contributors. The M2026 page header and
 paper table come from the notes in [trapped/wifi-printer](https://github.com/trapped/wifi-printer).
 [boredjar-com/splix-macos](https://github.com/boredjar-com/splix-macos) showed how to run SpliX on
-macOS 27.
+macOS 27. The idea of using `ippeveprinter` for phones comes from
+[apple-silicon-printer-drivers](https://github.com/theshiver/apple-silicon-printer-drivers); the script here
+is our own.

@@ -9,6 +9,12 @@ main() {
     queue="$(basename "$ppd" .ppd)"
     lpadmin -x "$queue" && echo "Removed printer $queue"
   done
+  # The menu bar icon and phone printing belong to the user, not to root
+  home="$(eval echo "~${SUDO_USER:-root}")"
+  menu_bar="$home/Applications/Samsung M2026.app/Contents/Resources/menu-bar.sh"
+  [ ! -f "$menu_bar" ] || sudo -u "$SUDO_USER" -H "$menu_bar" remove >/dev/null
+  phone="$home/Library/Application Support/Samsung M2026/phone-printing.sh"
+  [ ! -f "$phone" ] || sudo -u "$SUDO_USER" -H "$phone" off
   rm -f /Library/Printers/PPDs/Contents/Resources/SamsungM2026.ppd
   rm -f /Library/Printers/M2026/rastertoqpdl /Library/Printers/M2026/LICENSE /Library/Printers/M2026/uninstall.sh
   rmdir /Library/Printers/M2026
