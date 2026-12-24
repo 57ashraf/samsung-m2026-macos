@@ -18,7 +18,8 @@ One M2026 over USB, on one M1 MacBook Air with macOS 27.3.
 | Two-sided by hand | Right on paper: order, sides and orientation, with a 4-page document |
 | Long jobs (up to 65 pages) | Checked by software only |
 | Printing from a phone | A document and a photo printed from an iPhone, which sent both as PDF. The other kinds of file phones may send are checked by software only, with jobs sent from the Mac itself. No Android phone has been tried |
-| Menu bar icon | Its items work through a test option. The question it asks when you quit, and keeping the Mac awake on the charger, have not been tried |
+| Pausing phone printing away from home | Works: the Mac joined an iPhone hotspot and came back. Being on two networks at once is only checked with pretend networks |
+| Menu bar icon | Its items work through a test option. macOS lists its request to stay awake on the charger. The question it asks when you quit has not been tried |
 | Toner level | Read from the printer (33%, asleep). The low and empty warnings are only checked with made-up replies |
 | M2020, M2022 and others that call themselves "M2020 Series" | Not tried. They may well work |
 | Other models | Need changes, see below |
@@ -60,9 +61,15 @@ If the printer disappears after a macOS update, run `./install.sh` again.
 
 The printer then shows up as "Samsung M2026 (Mac)" when you print from a phone on the same Wi-Fi. The
 phone prints to the Mac, and the Mac prints as usual. It is off until you turn it on; `off` stops it
-again (only a small certificate stays, in `~/.cups`) and `status` tells you which it is.
+again and `status` tells you which it is. After `off`, two small files stay: a certificate in `~/.cups`
+and a note of which network is home.
 
-- **Anyone on the same network can print while it is on.** Only use it on a network you trust.
+- **Turn it on at home the first time.** The network you are on then counts as your home network. On any
+  other network it pauses by itself, and it carries on when you are back. `./phone-printing.sh home`
+  makes the network you are on now your home network, for example after you get a new router.
+- **Anyone on your home network can print while it is on.**
+- It knows your home by the hardware address of the router, which stays on your Mac. macOS would only
+  give the name of the Wi-Fi in return for access to your location.
 - The Mac has to be awake, logged in and connected to the printer.
 - One-sided only, because two-sided needs someone to put the paper back in.
 - Made for iPhones and iPads. Android's built-in printing may find it too: the Mac accepts the page
@@ -80,7 +87,7 @@ much toner is left. The icon is filled in while phones can print. It goes in you
 and needs no password; `./menu-bar.sh remove` deletes it.
 
 "Keep Mac awake while plugged in" starts ticked: a sleeping Mac cannot be found by phones. It only does
-something while phone printing is on and the charger is connected.
+something while phones can print and the charger is connected.
 
 The toner level is the printer's own estimate. The app asks for it when you open the menu, never in the
 background. The printer cannot answer while it prints; the menu then shows the last answer it got.
@@ -109,7 +116,8 @@ along the way. It is written so that you can point an AI coding tool at this fol
 - `ppd/m2026.drv`: paper sizes and print options.
 - `menu-bar/main.swift`, `menu-bar.sh`: the menu bar icon.
 - `phone-printing.sh`: turns AirPrint for phones on and off, using `ippeveprinter` from macOS.
-- `phone/`: turns the page images that phones may send into PDFs, which macOS can print.
+- `phone/`: two helpers for that. One pauses it away from home, the other turns the page images that
+  phones may send into PDFs, which macOS can print.
 
 ## Credits and licence
 

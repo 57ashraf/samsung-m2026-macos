@@ -7,6 +7,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -20,9 +21,9 @@ APP = os.path.join(os.path.dirname(HERE), "build", "Samsung M2026.app")
 PROGRAM = os.path.join(APP, "Contents", "MacOS", "Samsung M2026")
 
 
-def click(title, queue=QUEUE):
+def click(title, queue=QUEUE, **settings):
     return subprocess.run([PROGRAM, "--click", title], check=True,
-                          capture_output=True, text=True, timeout=60, env={**os.environ, "M2026_QUEUE": queue}).stdout
+                          capture_output=True, text=True, timeout=60, env={**os.environ, "M2026_QUEUE": queue, **settings}).stdout
 
 
 def main():
@@ -51,6 +52,30 @@ def main():
     before, once, twice = click(""), click(awake), click(awake)
     check("keep awake switches and is remembered", (f"[x] {awake}" in before) != (f"[x] {awake}" in once)
           and (f"[x] {awake}" in before) == (f"[x] {awake}" in twice), before + once + twice)
+
+    # Phone printing, with a stand-in for phone-printing.sh that only keeps what it is told
+    with tempfile.TemporaryDirectory() as work:
+        script, state = os.path.join(work, "script"), os.path.join(work, "state")
+        with open(script, "w") as f:
+            f.write(f'''#!/bin/bash
+case "$1" in
+  status) cat "{state}" ;;
+  on)     echo "On, but paused: this Mac is not on your home network." > "{state}" ;;
+  home)   echo 'On: phones see "it".' > "{state}" ;;
+  off)    echo "Off." > "{state}" ;;
+esac''')
+        os.chmod(script, 0o755)
+        with open(state, "w") as f:
+            f.write("Off.")
+        paused, home = "Print from phone: paused, not at home", "This is my home network…"
+        for name, title, shown, hidden in (
+                ("off", "", "[ ] Print from phone ", home),
+                ("turned on away from home", "Print from phone", f"[x] {paused}", None),
+                ("away: offers to make this home", "", f"[ ] {home}", None),
+                ("this network made home", home, "[x] Print from phone ", home),
+                ("turned off", "Print from phone", "[ ] Print from phone ", home)):
+            said = click(title, M2026_SCRIPT=script)
+            check(f"phone printing, {name}", shown in said and (not hidden or hidden not in said), said)
 
     server, jobs = socket.create_server(("127.0.0.1", 0)), []
     threading.Thread(target=listen, args=(server, jobs, threading.Event()), daemon=True).start()

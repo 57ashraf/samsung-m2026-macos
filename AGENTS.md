@@ -48,6 +48,8 @@ What will need more than settings:
   address on the network, not `localhost`. `ippeveprinter` options `-K` and `-n` each broke this.
 - `ippeveprinter -P` offers phones PDF, JPEG, URF, PWG Raster and PostScript, and `-f` cannot narrow that
   down. macOS can make URF and PWG Raster but not print them, hence `phone/raster-to-pdf.cpp`.
+- The Wi-Fi name is hidden from programs without location access. `phone/at-home.cpp` uses the router's
+  hardware address from the system's network settings instead (`ARPResolvedHardwareAddress`).
 - Toner level: vendor request `c1 02`, 8 bytes back, percentage in byte 4 (`toner(in:)` in
   `menu-bar/main.swift`). It works while the printer sleeps. trapped/wifi-printer found that some larger
   status requests leave the printer silent until it is switched off and on, so only this one is used.

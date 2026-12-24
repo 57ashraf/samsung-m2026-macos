@@ -19,7 +19,9 @@ build() {
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   swiftc -O -target arm64-apple-macos13.0 menu-bar/main.swift -o "$app/Contents/MacOS/$NAME"
-  install -m 755 phone-printing.sh menu-bar.sh "$(phone/build.sh)" "$app/Contents/Resources/"
+  local helpers
+  helpers="$(phone/build.sh)"
+  install -m 755 phone-printing.sh menu-bar.sh "$helpers"/* "$app/Contents/Resources/"
   /usr/bin/python3 tests/make_pdf.py "$app/Contents/Resources/test-page.pdf" 595 842 1
   local info="$app/Contents/Info.plist"
   plutil -create xml1 "$info"
@@ -43,6 +45,8 @@ install_app() {
   mkdir -p "$HOME/Applications"
   cp -R "build/$NAME.app" "$INSTALLED"
   open "$INSTALLED"
+  local phone="$INSTALLED/Contents/Resources/phone-printing.sh"
+  [ "$("$phone" status)" = "Off." ] || "$phone" on          # so that it runs this version too
   echo "Done. Look for the printer icon at the top right of your screen."
 }
 

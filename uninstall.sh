@@ -15,6 +15,10 @@ main() {
   [ ! -f "$menu_bar" ] || sudo -u "$SUDO_USER" -H "$menu_bar" remove >/dev/null
   phone="$home/Library/Application Support/Samsung M2026/phone-printing.sh"
   [ ! -f "$phone" ] || sudo -u "$SUDO_USER" -H "$phone" off
+  if [ -f "$(dirname "$phone")/home-network" ]; then
+    sudo -u "$SUDO_USER" rm -f "$(dirname "$phone")/home-network"
+    sudo -u "$SUDO_USER" rmdir "$(dirname "$phone")"
+  fi
   rm -f /Library/Printers/PPDs/Contents/Resources/SamsungM2026.ppd
   rm -f /Library/Printers/M2026/rastertoqpdl /Library/Printers/M2026/LICENSE /Library/Printers/M2026/uninstall.sh
   rmdir /Library/Printers/M2026

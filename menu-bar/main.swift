@@ -5,6 +5,7 @@ import AppKit
 import IOKit.ps
 import IOKit.pwr_mgt
 import IOUSBHost
+import Network
 import ServiceManagement
 
 let printQueue = ProcessInfo.processInfo.environment["M2026_QUEUE"] ?? "Samsung_M2026"
@@ -98,6 +99,8 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let menu = NSMenu()
     var icon: NSStatusItem?
     var phoneIsOn = false
+    var phoneIsPaused = false              // on, but this Mac is not on the home network
+    let network = NWPathMonitor()
     var changing: String?                  // what to show while phone printing is being switched
     var awake = IOPMAssertionID(0)
     var toner: String?                     // the last answer; none yet, or not connected
@@ -106,6 +109,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let printer = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     let tonerLeft = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     let phone = NSMenuItem(title: "", action: #selector(switchPhone), keyEquivalent: "")
+    let home = NSMenuItem(title: "This is my home network…", action: #selector(setHome), keyEquivalent: "")
     let keepAwake = NSMenuItem(title: "Keep Mac awake while plugged in", action: #selector(switchAwake), keyEquivalent: "")
     let testPage = NSMenuItem(title: "Print test page", action: #selector(printTestPage), keyEquivalent: "")
     let jobs = NSMenuItem(title: "Open print queue", action: #selector(openQueue), keyEquivalent: "")
@@ -116,14 +120,14 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         UserDefaults.standard.register(defaults: ["keepAwake": true])
         menu.autoenablesItems = false
         menu.delegate = self
-        for item in [printer, tonerLeft, .separator(), phone, keepAwake, .separator(), testPage, jobs, .separator(), login, quit] {
+        for item in [printer, tonerLeft, .separator(), phone, home, keepAwake, .separator(), testPage, jobs, .separator(), login, quit] {
             item.target = self
             menu.addItem(item)
         }
         printer.isEnabled = false
         tonerLeft.isEnabled = false
         if #available(macOS 14.4, *) {
-            phone.subtitle = "Anyone on this Wi-Fi can print while it is on"
+            phone.subtitle = "Only on your home network. Anyone on it can print"
             keepAwake.subtitle = "So phones can find it. Keep the lid open"
         }
         if testing { Task { await click() }; return }
@@ -135,6 +139,14 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let timer = Timer(timeInterval: 120, repeats: true) { [weak self] _ in Task { await self?.refresh() } }
         timer.tolerance = 30
         RunLoop.main.add(timer, forMode: .common)
+        // Joined or left a network. Which one it is takes macOS a moment longer
+        network.pathUpdateHandler = { [weak self] _ in
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))
+                await self?.refresh()
+            }
+        }
+        network.start(queue: .main)
         // Charger plugged in or out
         let me = Unmanaged.passUnretained(self).toOpaque()
         if let changes = IOPSNotificationCreateRunLoopSource({ me in
@@ -164,7 +176,10 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func refresh() async {
         let status = await run(script, ["status"])
-        if changing == nil { phoneIsOn = status.said.hasPrefix("On") }
+        if changing == nil {
+            phoneIsOn = status.said.hasPrefix("On")
+            phoneIsPaused = status.said.hasPrefix("On, but paused")
+        }
         show()
     }
 
@@ -174,18 +189,21 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !connected { toner = nil }
         tonerLeft.title = "Toner: " + (toner ?? (askingToner ? "checking…" : "not known right now"))
         tonerLeft.isHidden = !connected
-        phone.title = changing ?? "Print from phone"
+        let phonesCanPrint = phoneIsOn && !phoneIsPaused
+        phone.title = changing ?? (phoneIsPaused ? "Print from phone: paused, not at home" : "Print from phone")
         phone.state = phoneIsOn ? .on : .off
         phone.isEnabled = changing == nil
+        home.isHidden = !phoneIsPaused
+        home.isEnabled = changing == nil
         keepAwake.state = UserDefaults.standard.bool(forKey: "keepAwake") ? .on : .off
         testPage.isEnabled = connected || testing
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        icon?.button?.image = NSImage(systemSymbolName: phoneIsOn ? "printer.fill" : "printer",
+        icon?.button?.image = NSImage(systemSymbolName: phonesCanPrint ? "printer.fill" : "printer",
                                       accessibilityDescription: "Samsung M2026")
-        icon?.button?.toolTip = "Samsung M2026" + (phoneIsOn ? ": phones can print" : "")
+        icon?.button?.toolTip = "Samsung M2026" + (phonesCanPrint ? ": phones can print" : "")
 
         // macOS drops this by itself when the app quits
-        let wanted = phoneIsOn && keepAwake.state == .on && isOnCharger()
+        let wanted = phonesCanPrint && keepAwake.state == .on && isOnCharger()
         if wanted, awake == 0 {
             IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleSystemSleep as CFString,
                                         IOPMAssertionLevel(kIOPMAssertionLevelOn),
@@ -198,7 +216,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: What the items do
 
-    var script: String { Bundle.main.path(forResource: "phone-printing", ofType: "sh") ?? "" }
+    var script: String { ProcessInfo.processInfo.environment["M2026_SCRIPT"] ?? Bundle.main.path(forResource: "phone-printing", ofType: "sh") ?? "" }
 
     @objc func switchPhone() { Task { await setPhone(!phoneIsOn) } }
 
@@ -210,6 +228,23 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         changing = nil
         await refresh()
         if !result.worked { tell("Phone printing could not be switched", result.said) }
+    }
+
+    @objc func setHome() {
+        if !testing {
+            let alert = NSAlert()
+            alert.messageText = "Is this your home network?"
+            alert.informativeText = "Anyone on it will be able to print while phone printing is on. "
+                + "It replaces the home network you had before."
+            for title in ["Yes, This Is Home", "Cancel"] { alert.addButton(withTitle: title) }
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        Task {
+            let result = await run(script, ["home"])
+            await refresh()
+            if !result.worked { tell("Your home network could not be set", result.said) }
+        }
     }
 
     @objc func switchAwake() {
@@ -251,7 +286,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let alert = NSAlert()
                 alert.messageText = "Leave phone printing on?"
                 alert.informativeText = "It works without this icon, and starts again every time you log in. "
-                    + "While it is on, anyone on this Wi-Fi can print."
+                    + "While it is on, anyone on your home network can print."
                 for title in ["Turn Off and Quit", "Leave On and Quit", "Cancel"] { alert.addButton(withTitle: title) }
                 NSApp.activate(ignoringOtherApps: true)
                 switch alert.runModal() {

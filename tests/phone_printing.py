@@ -63,7 +63,15 @@ def main():
             path = lambda name: os.path.join(work, name)
             port = free_port()
             env = {**os.environ, "M2026_QUEUE": QUEUE, "M2026_LOG": path("log"), "M2026_SPOOL": path("spool"),
-                   "M2026_SUPPORT": path("support"), "M2026_PORT": str(port), "M2026_ANNOUNCE": "off"}
+                   "M2026_SUPPORT": path("support"), "M2026_PORT": str(port), "M2026_ANNOUNCE": "off",
+                   "M2026_NETWORKS": path("networks"), "M2026_LABEL": "local.samsung-m2026.test"}
+
+            def connect_to(*routers):              # pretends that the Mac is on these networks
+                with open(path("new"), "w") as f:
+                    f.write("\n".join(routers))
+                os.replace(path("new"), path("networks"))
+
+            connect_to("home-router")
             airprint = subprocess.Popen([SCRIPT, "run"], env=env, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.DEVNULL)
             for _ in range(100):
@@ -156,12 +164,44 @@ def main():
                     good = len(jobs) == before + 1 and len(decode(jobs[-1])[1]) == 2
                 failed += not good
                 print(("ok    " if good else "FAIL  ") + name)
+
+            def answers():
+                with socket.socket() as s:
+                    s.settimeout(2)
+                    return s.connect_ex((host, port)) == 0
+
+            for name, routers, works in (
+                    ("on another network", ["cafe-router"], False),
+                    ("back home", ["home-router"], True),
+                    ("at home and on another network", ["home-router", "cafe-router"], False),
+                    ("back home again", ["home-router"], True),
+                    ("no network", [], False)):
+                connect_to(*routers)
+                deadline = time.time() + 10
+                while answers() != works and time.time() < deadline:
+                    time.sleep(.2)
+                time.sleep(1.5)                    # and it stays that way
+                good = answers() == works
+                failed += not good
+                print(("ok    " if good else "FAIL  ") + f"{name}: phones can{'' if works else 'not'} print")
+            refused = subprocess.run([SCRIPT, "home"], env=env, capture_output=True, text=True)
+            connect_to("new-router")
+            before = answers()
+            run(SCRIPT, "home", env=env)
+            deadline = time.time() + 10
+            while not answers() and time.time() < deadline:
+                time.sleep(.2)
+            good = refused.returncode != 0 and not before and answers()
+            failed += not good
+            print(("ok    " if good else "FAIL  ") + "another network can be made home, but not without a network")
+
             left = os.listdir(path("spool"))
             failed += bool(left)
             print(f"FAIL  documents left behind: {left}" if left else "ok    no documents left behind")
     finally:
         if airprint:
-            airprint.kill()
+            airprint.terminate()                   # it stops ippeveprinter as well
+            airprint.wait(10)
         subprocess.run(["cancel", "-a", "-x", QUEUE], capture_output=True)
         run("lpadmin", "-x", QUEUE)
         server.close()
