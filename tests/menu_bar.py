@@ -17,10 +17,11 @@ from print_system import PPD, listen                     # noqa: E402
 
 QUEUE = "M2026_menutest"        # its own, so that it can run next to the other tests
 APP = os.path.join(os.path.dirname(HERE), "build", "Samsung M2026.app")
+PROGRAM = os.path.join(APP, "Contents", "MacOS", "Samsung M2026")
 
 
 def click(title, queue=QUEUE):
-    return subprocess.run([os.path.join(APP, "Contents", "MacOS", "Samsung M2026"), "--click", title], check=True,
+    return subprocess.run([PROGRAM, "--click", title], check=True,
                           capture_output=True, text=True, timeout=60, env={**os.environ, "M2026_QUEUE": queue}).stdout
 
 
@@ -33,6 +34,19 @@ def main():
         print(("ok    " if good else "FAIL  ") + name + ("" if good else f": {detail}"))
 
     subprocess.run(["codesign", "--verify", "--strict", APP], check=True)
+    for name, reply, shows in (
+            ("asleep (a real reply)", "010103ff21000000", "33%"),
+            ("ready", "010101ff64000000", "100%"),
+            ("running low", "020554f00a000000", "10%, running low"),
+            ("worn out", "040544f000000000", "0%, replace it now"),
+            ("cover open", "0408030021000000", "not known"),
+            ("no cartridge", "040507f421000000", "not known"),
+            ("no percentage given", "010103ffff000000", "not known"),
+            ("question not supported", b"NOTSPPRT".hex(), "not known"),
+            ("cut short", "010103ff21", "not known")):
+        said = subprocess.run([PROGRAM, "--toner", reply], capture_output=True, text=True, timeout=20).stdout.strip()
+        check(f"toner, {name}: {shows}", said == shows, said)
+
     awake = "Keep Mac awake while plugged in"
     before, once, twice = click(""), click(awake), click(awake)
     check("keep awake switches and is remembered", (f"[x] {awake}" in before) != (f"[x] {awake}" in once)

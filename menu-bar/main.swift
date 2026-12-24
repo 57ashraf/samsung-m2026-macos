@@ -4,6 +4,7 @@
 import AppKit
 import IOKit.ps
 import IOKit.pwr_mgt
+import IOUSBHost
 import ServiceManagement
 
 let printQueue = ProcessInfo.processInfo.environment["M2026_QUEUE"] ?? "Samsung_M2026"
@@ -30,23 +31,61 @@ func run(_ program: String, _ arguments: [String]) async -> (worked: Bool, said:
     }
 }
 
-/// Plugged in and switched on. The M2026 calls itself "M2020 Series" over USB.
-func printerIsConnected() -> Bool {
-    var devices = io_iterator_t()
-    guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &devices)
-            == KERN_SUCCESS else { return false }
-    defer { IOObjectRelease(devices) }
-    var found = false
-    while case let device = IOIteratorNext(devices), device != 0 {
+/// The printer, if it is plugged in and switched on. It calls itself "M2020 Series" over USB.
+/// `kind` is IOUSBHostDevice, or IOUSBHostInterface for the part that can be talked to.
+func findPrinter(_ kind: String) -> io_service_t? {
+    var services = io_iterator_t()
+    guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(kind), &services) == KERN_SUCCESS
+        else { return nil }
+    defer { IOObjectRelease(services) }
+    while case let service = IOIteratorNext(services), service != 0 {
         func property(_ key: String) -> Any? {
-            IORegistryEntryCreateCFProperty(device, key as CFString, nil, 0)?.takeRetainedValue()
+            IORegistryEntrySearchCFProperty(service, kIOServicePlane, key as CFString, nil,
+                                            IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents))
         }
         if property("idVendor") as? Int == 0x04e8, (property("USB Product Name") as? String)?.hasPrefix("M20") == true {
-            found = true
+            return service
         }
-        IOObjectRelease(device)
+        IOObjectRelease(service)
     }
-    return found
+    return nil
+}
+
+func printerIsConnected() -> Bool {
+    guard let device = findPrinter("IOUSBHostDevice") else { return false }
+    IOObjectRelease(device)
+    return true
+}
+
+/// What the printer's 8-byte status says about toner. Bytes 1 to 3 are its state, byte 4 the percentage.
+/// In other states, such as an open cover or no cartridge, the percentage means nothing.
+/// Worked out by https://github.com/trapped/wifi-printer
+func toner(in status: [UInt8]) -> String? {
+    guard status.count == 8, status[4] <= 100 else { return nil }
+    let level = "\(status[4])%"
+    switch (status[1], status[2]) {
+    case (0x01, 0x01), (0x01, 0x03), (0x01, 0x04), (0x01, 0x05): return level     // ready, asleep, printing, warming up
+    case (0x05, 0x54): return level + ", running low"
+    case (0x05, 0x7c): return level + ", replace it soon"
+    case (0x05, 0x44), (0x05, 0xa4): return level + ", replace it now"
+    default: return nil
+    }
+}
+
+/// Asks the printer. It only answers one program at a time, so this fails while something prints;
+/// in return, the print system waits for the few milliseconds this takes.
+func readToner() -> String? {
+    guard let service = findPrinter("IOUSBHostInterface") else { return nil }
+    defer { IOObjectRelease(service) }
+    guard let printer = try? IOUSBHostInterface(__ioService: service, options: [], queue: nil, interestHandler: nil)
+        else { return nil }
+    defer { printer.destroy() }
+    let reply = NSMutableData(length: 8)!
+    var received = 0
+    let question = IOUSBDeviceRequest(bmRequestType: 0xc1, bRequest: 2, wValue: 0, wIndex: 0, wLength: 8)
+    guard (try? printer.__send(question, data: reply, bytesTransferred: &received, completionTimeout: 2)) != nil
+        else { return nil }
+    return toner(in: Array((reply as Data).prefix(received)))
 }
 
 func isOnCharger() -> Bool {
@@ -61,8 +100,11 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var phoneIsOn = false
     var changing: String?                  // what to show while phone printing is being switched
     var awake = IOPMAssertionID(0)
+    var toner: String?                     // the last answer; none yet, or not connected
+    var askingToner = false
 
     let printer = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    let tonerLeft = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     let phone = NSMenuItem(title: "", action: #selector(switchPhone), keyEquivalent: "")
     let keepAwake = NSMenuItem(title: "Keep Mac awake while plugged in", action: #selector(switchAwake), keyEquivalent: "")
     let testPage = NSMenuItem(title: "Print test page", action: #selector(printTestPage), keyEquivalent: "")
@@ -74,11 +116,12 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         UserDefaults.standard.register(defaults: ["keepAwake": true])
         menu.autoenablesItems = false
         menu.delegate = self
-        for item in [printer, .separator(), phone, keepAwake, .separator(), testPage, jobs, .separator(), login, quit] {
+        for item in [printer, tonerLeft, .separator(), phone, keepAwake, .separator(), testPage, jobs, .separator(), login, quit] {
             item.target = self
             menu.addItem(item)
         }
         printer.isEnabled = false
+        tonerLeft.isEnabled = false
         if #available(macOS 14.4, *) {
             phone.subtitle = "Anyone on this Wi-Fi can print while it is on"
             keepAwake.subtitle = "So phones can find it. Keep the lid open"
@@ -105,6 +148,18 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         show()
         Task { await refresh() }
+        Task { await askToner() }          // only now, never in the background
+    }
+
+    func askToner() async {
+        guard !askingToner else { return }
+        askingToner = true
+        let answer = await withCheckedContinuation { done in
+            DispatchQueue.global().async { done.resume(returning: readToner()) }
+        }
+        askingToner = false
+        if let answer { toner = answer }
+        show()
     }
 
     func refresh() async {
@@ -116,6 +171,9 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func show() {
         let connected = printerIsConnected()
         printer.title = "Samsung M2026: " + (connected ? "connected" : "not connected")
+        if !connected { toner = nil }
+        tonerLeft.title = "Toner: " + (toner ?? (askingToner ? "checking…" : "not known right now"))
+        tonerLeft.isHidden = !connected
         phone.title = changing ?? "Print from phone"
         phone.state = phoneIsOn ? .on : .off
         phone.isEnabled = changing == nil
@@ -220,13 +278,14 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// For tests: `--click "Print from phone"` does what a click does, then prints the menu.
     func click() async {
+        await askToner()
         await refresh()
         if let title = CommandLine.arguments.last, let item = menu.item(withTitle: title), item.isEnabled {
             menu.performActionForItem(at: menu.index(of: item))
             repeat { try? await Task.sleep(for: .seconds(1)) } while changing != nil
             await refresh()
         }
-        for item in menu.items where !item.isSeparatorItem {
+        for item in menu.items where !item.isSeparatorItem && !item.isHidden {
             print(item.state == .on ? "[x]" : "[ ]", item.title, item.isEnabled ? "" : "(grey)")
         }
         print("on charger:", isOnCharger(), "/ keeping awake:", awake != 0)
@@ -242,6 +301,12 @@ if CommandLine.arguments.contains("--remove") {       // used by menu-bar.sh bef
     others().forEach { $0.terminate() }
     for _ in 0..<50 where !others().isEmpty { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1)) }
     exit(others().isEmpty ? 0 : 1)
+}
+if CommandLine.arguments.contains("--toner") {        // for tests: what a status reply, in hex, would show
+    let hex = Array(CommandLine.arguments.last ?? "")
+    let reply = stride(from: 0, to: hex.count - 1, by: 2).compactMap { UInt8(String(hex[$0...$0 + 1]), radix: 16) }
+    print(toner(in: reply) ?? "not known")
+    exit(0)
 }
 MainActor.assumeIsolated {
     let menuBar = MenuBar()

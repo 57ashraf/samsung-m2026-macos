@@ -19,6 +19,7 @@ One M2026 over USB, on one M1 MacBook Air with macOS 27.3.
 | Long jobs (up to 65 pages) | Checked by software only |
 | Printing from a phone | One PDF printed from an iPhone. The rest checked by software only, with AirPrint jobs sent from the Mac itself |
 | Menu bar icon | Its items work through a test option. The question it asks when you quit, and keeping the Mac awake on the charger, have not been tried |
+| Toner level | Read from the printer (33%, asleep). The low and empty warnings are only checked with made-up replies |
 | M2020, M2022 and others that call themselves "M2020 Series" | Not tried. They may well work |
 | Other models | Need changes, see below |
 
@@ -72,12 +73,15 @@ again (only a small certificate stays, in `~/.cups`) and `status` tells you whic
 ```
 
 Puts a printer icon at the top right of the screen, so you do not need Terminal. It switches phone
-printing, prints a test page, opens the print queue and shows whether the printer is connected. The icon
-is filled in while phones can print. It goes in your own Applications folder and needs no password;
-`./menu-bar.sh remove` deletes it.
+printing, prints a test page, opens the print queue, and shows whether the printer is connected and how
+much toner is left. The icon is filled in while phones can print. It goes in your own Applications folder
+and needs no password; `./menu-bar.sh remove` deletes it.
 
 "Keep Mac awake while plugged in" starts ticked: a sleeping Mac cannot be found by phones. It only does
 something while phone printing is on and the charger is connected.
+
+The toner level is the printer's own estimate. The app asks for it when you open the menu, never in the
+background. The printer cannot answer while it prints; the menu then shows the last answer it got.
 
 ## Another printer or Mac
 
@@ -89,7 +93,7 @@ along the way. It is written so that you can point an AI coding tool at this fol
 ## Limits
 
 - 600 dpi only. 1200 dpi is left out until it can be checked on the printer.
-- No toner level in System Settings.
+- The toner level is only in the menu bar icon, not in System Settings.
 - Two-sided printing is by hand. The back sides print first. Then put the whole stack back in the tray
   just as it came out, printed side down, without flipping or turning it, and the fronts print.
 - Apple has deprecated this kind of driver, so a future macOS may stop supporting it.
@@ -107,7 +111,8 @@ along the way. It is written so that you can point an AI coding tool at this fol
 ## Credits and licence
 
 GPL-2.0 (see `LICENSE`), like SpliX, by Aurélien Croc and contributors. The M2026 page header and
-paper table come from the notes in [trapped/wifi-printer](https://github.com/trapped/wifi-printer).
+paper table come from the notes in [trapped/wifi-printer](https://github.com/trapped/wifi-printer),
+and so does how to ask the printer for its toner level.
 [boredjar-com/splix-macos](https://github.com/boredjar-com/splix-macos) showed how to run SpliX on
 macOS 27. The idea of using `ippeveprinter` for phones comes from
 [apple-silicon-printer-drivers](https://github.com/theshiver/apple-silicon-printer-drivers); the script here

@@ -46,6 +46,9 @@ What will need more than settings:
   It is rare (1 run in 24), so test long jobs many times.
 - iPhones only print over an encrypted connection (`ipps`), so test with that and through the Mac's
   address on the network, not `localhost`. `ippeveprinter` options `-K` and `-n` each broke this.
+- Toner level: vendor request `c1 02`, 8 bytes back, percentage in byte 4 (`toner(in:)` in
+  `menu-bar/main.swift`). It works while the printer sleeps. trapped/wifi-printer found that some larger
+  status requests leave the printer silent until it is switched off and on, so only this one is used.
 - The menu bar app is AppKit because SwiftUI's macros do not come with the Command Line Tools.
 - After Xcode is installed, `clang` and `/usr/bin/python3` stop until its licence is accepted.
   `export DEVELOPER_DIR=/Library/Developer/CommandLineTools` avoids that.
