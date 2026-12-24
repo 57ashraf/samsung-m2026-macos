@@ -17,7 +17,7 @@ One M2026 over USB, on one M1 MacBook Air with macOS 27.3.
 | Greys | Right on paper, except that the lightest (10%) print a little dark |
 | Two-sided by hand | Right on paper: order, sides and orientation, with a 4-page document |
 | Long jobs (up to 65 pages) | Checked by software only |
-| Printing from a phone | One PDF printed from an iPhone. The rest checked by software only, with AirPrint jobs sent from the Mac itself |
+| Printing from a phone | A document and a photo printed from an iPhone, which sent both as PDF. The other kinds of file phones may send are checked by software only, with jobs sent from the Mac itself. No Android phone has been tried |
 | Menu bar icon | Its items work through a test option. The question it asks when you quit, and keeping the Mac awake on the charger, have not been tried |
 | Toner level | Read from the printer (33%, asleep). The low and empty warnings are only checked with made-up replies |
 | M2020, M2022 and others that call themselves "M2020 Series" | Not tried. They may well work |
@@ -52,7 +52,7 @@ The driver's files go only in `/Library/Printers`.
 
 If the printer disappears after a macOS update, run `./install.sh` again.
 
-## Print from an iPhone or iPad
+## Print from a phone or tablet
 
 ```bash
 ./phone-printing.sh on
@@ -65,6 +65,8 @@ again (only a small certificate stays, in `~/.cups`) and `status` tells you whic
 - **Anyone on the same network can print while it is on.** Only use it on a network you trust.
 - The Mac has to be awake, logged in and connected to the printer.
 - One-sided only, because two-sided needs someone to put the paper back in.
+- Made for iPhones and iPads. Android's built-in printing may find it too: the Mac accepts the page
+  images (PWG Raster) and PDFs that Android uses.
 
 ## Menu bar icon
 
@@ -107,6 +109,7 @@ along the way. It is written so that you can point an AI coding tool at this fol
 - `ppd/m2026.drv`: paper sizes and print options.
 - `menu-bar/main.swift`, `menu-bar.sh`: the menu bar icon.
 - `phone-printing.sh`: turns AirPrint for phones on and off, using `ippeveprinter` from macOS.
+- `phone/`: turns the page images that phones may send into PDFs, which macOS can print.
 
 ## Credits and licence
 

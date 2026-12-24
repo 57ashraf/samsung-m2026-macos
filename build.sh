@@ -2,6 +2,7 @@
 # Builds the Samsung M2026 driver for Apple Silicon:
 #   build/rastertoqpdl  the print filter (SpliX, with patches/ and src/ applied)
 #   build/m2026.ppd     the printer description, from ppd/m2026.drv
+# phone/ and menu-bar/ are built by the scripts that install them.
 # Needs only Apple's Command Line Tools.
 set -euo pipefail
 cd "$(dirname "$0")"

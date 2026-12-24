@@ -46,6 +46,8 @@ What will need more than settings:
   It is rare (1 run in 24), so test long jobs many times.
 - iPhones only print over an encrypted connection (`ipps`), so test with that and through the Mac's
   address on the network, not `localhost`. `ippeveprinter` options `-K` and `-n` each broke this.
+- `ippeveprinter -P` offers phones PDF, JPEG, URF, PWG Raster and PostScript, and `-f` cannot narrow that
+  down. macOS can make URF and PWG Raster but not print them, hence `phone/raster-to-pdf.cpp`.
 - Toner level: vendor request `c1 02`, 8 bytes back, percentage in byte 4 (`toner(in:)` in
   `menu-bar/main.swift`). It works while the printer sleeps. trapped/wifi-printer found that some larger
   status requests leave the printer silent until it is switched off and on, so only this one is used.

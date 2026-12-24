@@ -25,6 +25,27 @@ JOB = """{ OPERATION Print-Job GROUP operation-attributes-tag
  FILE $filename  STATUS successful-ok }"""
 
 
+ASK = """{ OPERATION Get-Printer-Attributes GROUP operation-attributes-tag
+ ATTR charset attributes-charset utf-8  ATTR naturalLanguage attributes-natural-language en
+ ATTR uri printer-uri $uri  STATUS successful-ok  DISPLAY document-format-supported }"""
+
+
+def colour_page(width=2480, height=3508):
+    """An A4 page in Apple Raster, in colour at 300 dpi: white with a red band. macOS only makes grey ones."""
+    def runs(pixel, count):
+        return b"".join(bytes([min(128, count - i) - 1]) + pixel for i in range(0, count, 128))
+
+    def lines(line, count):
+        return b"".join(bytes([min(256, count - i) - 1]) + line for i in range(0, count, 256))
+
+    white, red = b"\xff\xff\xff", b"\xc0\x20\x20"
+    empty = runs(white, width)
+    band = runs(white, 400) + runs(red, width - 800) + runs(white, 400)
+    number = lambda n: n.to_bytes(4, "big")
+    return (b"UNIRAST\0" + number(1) + bytes([24, 1, 1, 4]) + bytes(8) + number(width) + number(height)
+            + number(300) + bytes(8) + lines(empty, 1000) + lines(band, 300) + lines(empty, height - 1300))
+
+
 def free_port():
     with socket.create_server(("127.0.0.1", 0)) as s:
         return s.getsockname()[1]
@@ -63,16 +84,37 @@ def main():
             make_pdf(path("letter.pdf"), 612, 792, 1)
             run("sips", "-s", "format", "jpeg", os.path.join(HERE, "..", "test-page-preview.png"),
                 "--out", path("photo.jpg"))
+            # Page images, as macOS itself makes them for AirPrint and Mopria printers
+            for name, kind in (("a4.urf", "image/urf"), ("a4.pwg", "image/pwg-raster")):
+                with open(path(name), "wb") as f:
+                    subprocess.run(["cupsfilter", "-p", path("support/phone.ppd"), "-m", kind, path("a4.pdf")],
+                                   check=True, stdout=f, stderr=subprocess.DEVNULL)
+            with open(path("colour.urf"), "wb") as f:
+                f.write(colour_page())
             media_col = "ATTR collection media-col { MEMBER collection media-size { " \
                         "MEMBER integer x-dimension 21590 MEMBER integer y-dimension 27940 } }"
             # ipps is the encrypted connection that iPhones insist on
-            for scheme, name, file, kind, attributes, size, sheets in (
+            tests = (
                     ("ipp", "not encrypted", "a5.pdf", "application/pdf", "ATTR keyword media iso_a5_148x210mm", "A5", 1),
                     ("ipps", "two pages, no size given", "a4.pdf", "application/pdf", "", "A4", 2),
                     ("ipps", "A5 by name", "a5.pdf", "application/pdf", "ATTR keyword media iso_a5_148x210mm", "A5", 1),
                     ("ipps", "Letter by measurements", "letter.pdf", "application/pdf", media_col, "Letter", 1),
                     ("ipps", "photo", "photo.jpg", "image/jpeg", "ATTR keyword media iso_a4_210x297mm", "A4", 1),
-                    ("ipps", "three copies", "a4.pdf", "application/pdf", "ATTR integer copies 3", "A4", 6)):
+                    ("ipps", "page images from an iPhone (URF)", "a4.urf", "image/urf", "", "A4", 2),
+                    ("ipps", "page images in colour", "colour.urf", "image/urf", "", "A4", 1),
+                    ("ipps", "page images from Android (PWG)", "a4.pwg", "image/pwg-raster", "", "A4", 2),
+                    ("ipps", "kind of file not given", "a4.urf", "application/octet-stream", "", "A4", 2),
+                    ("ipps", "three copies", "a4.pdf", "application/pdf", "ATTR integer copies 3", "A4", 6))
+            with open(path("ask.test"), "w") as f:
+                f.write(ASK)
+            answer = run("ipptool", "-t", f"ipps://{host}:{port}/ipp/print", path("ask.test")).stdout
+            offered = set(answer.split("document-format-supported (1setOf mimeMediaType) = ")[1].split()[0].split(","))
+            # PostScript is offered as well, see phone-printing.sh. Phones do not use it.
+            good = offered - {"application/postscript"} == {test[3] for test in tests}
+            failed += not good
+            print("ok    every kind of file offered to phones is tested here" if good else f"FAIL  offered: {offered}")
+
+            for scheme, name, file, kind, attributes, size, sheets in tests:
                 with open(path("job.test"), "w") as f:
                     f.write(JOB % (kind, attributes))
                 before = len(jobs)
@@ -96,12 +138,16 @@ def main():
 
             # Straight to the script: what it must not pass on
             before = len(jobs)
+            with open(path("a4.urf"), "rb") as whole, open(path("short.urf"), "wb") as f:
+                f.write(whole.read()[:-5000])
             for name, extra, works in (
-                    ("unknown kind of file is refused", {"CONTENT_TYPE": "image/urf"}, False),
+                    ("unknown kind of file is refused", {"CONTENT_TYPE": "application/postscript"}, False),
+                    ("a PDF that claims to be a page image is refused", {"CONTENT_TYPE": "image/urf"}, False),
+                    ("a page image that was cut short is refused", {"CONTENT_TYPE": "image/urf", "FILE": "short.urf"}, False),
                     ("raw printer data is refused", {"CONTENT_TYPE": "application/octet-stream"}, False),
                     ("options hidden in the paper size are dropped",
                      {"CONTENT_TYPE": "application/pdf", "IPP_MEDIA": "A4 raw job-sheets=secret", "IPP_COPIES": "9999"}, True)):
-                done = subprocess.run([SCRIPT, path("a4.pdf")], env={**env, **extra}, capture_output=True, text=True)
+                done = subprocess.run([path("support/phone-printing.sh"), path(extra.pop("FILE", "a4.pdf"))], env={**env, **extra}, capture_output=True, text=True)
                 good = (done.returncode == 0) == works
                 if works and good:
                     deadline = time.time() + 20

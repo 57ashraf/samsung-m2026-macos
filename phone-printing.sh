@@ -8,6 +8,8 @@
 #
 # How it works: ippeveprinter, which is part of macOS, announces an AirPrint printer. For every job
 # it runs this same script with the received file, which puts it in the normal print queue.
+# Phones send PDF, JPEG or finished page images (URF or PWG Raster). macOS cannot print page images,
+# so raster-to-pdf (phone/) turns them into a PDF first.
 set -euo pipefail
 
 QUEUE="${M2026_QUEUE:-Samsung_M2026}"
@@ -26,6 +28,8 @@ DOMAIN="gui/$(id -u)"
 # keeps it in ~/.cups/ssl.keychain. Two of its options look useful but break this: with -K (another
 # place for the certificate) encryption fails, and with -n (a fixed name) it may only listen on the
 # Mac itself, not on the network.
+# It offers phones PDF, JPEG, URF, PWG Raster and PostScript. print_job handles all but PostScript,
+# which macOS cannot print any more; it cannot be left out, because -f does not work together with -P.
 SERVER=(/usr/bin/ippeveprinter --no-web-forms -r "$ANNOUNCE" -p "$PORT" -d "$SPOOL"
         -P "$SUPPORT/phone.ppd" -c "$SUPPORT/phone-printing.sh" "$NAME")
 
@@ -33,7 +37,7 @@ is_on() { launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
 
 turn_off() {
   launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-  rm -f "$AGENT" "$SUPPORT/phone-printing.sh" "$SUPPORT/phone.ppd" "$LOG" "$LOG.debug"
+  rm -f "$AGENT" "$SUPPORT"/{phone-printing.sh,raster-to-pdf,phone.ppd} "$LOG" "$LOG.debug"
   rmdir "$SUPPORT" 2>/dev/null || true
   rm -rf "${SPOOL:?}"
 }
@@ -44,6 +48,11 @@ prepare() {
   mkdir -p "$SUPPORT" "$SPOOL" "$(dirname "$AGENT")" "$(dirname "$LOG")"
   chmod 700 "$SPOOL"
   if [ ! "$0" -ef "$SUPPORT/phone-printing.sh" ]; then
+    local here converter
+    here="$(cd "$(dirname "$0")" && pwd)"
+    converter="$here/raster-to-pdf"          # next to this script in the menu bar app, else built now
+    [ -f "$converter" ] || converter="$("$here/phone/build.sh")"
+    install -m 755 "$converter" "$SUPPORT/raster-to-pdf"
     install -m 755 "$0" "$SUPPORT/phone-printing.sh"
   fi
   # The printer description without the two-sided option
@@ -63,7 +72,7 @@ phones_can_connect() {
 turn_on() {
   launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
   prepare
-  rm -f "$LOG.debug" "$SPOOL"/*.prn
+  rm -f "$LOG.debug" "$SPOOL"/*.prn "$SPOOL"/page.*
   plutil -create xml1 "$AGENT"
   plutil -insert Label -string "$LABEL" "$AGENT"
   plutil -insert RunAtLoad -bool true "$AGENT"
@@ -87,16 +96,22 @@ turn_on() {
 # Run by ippeveprinter. What arrives comes from the network: only pass on what is checked here.
 print_job() {
   file="$1"
+  pdf=""
   local type="${CONTENT_TYPE:-unknown}" copies="${IPP_COPIES:-1}" size="${IPP_MEDIA:-}"
   local options=()
   umask 077
   # ippeveprinter would keep the document for a while, and an empty .prn file with its name for
   # good. lp makes its own copy, which macOS deletes.
-  [ "$(dirname "$file")" != "$SPOOL" ] || trap 'rm -f "$file" "${file%.*}.prn"' EXIT
+  trap '[ -z "$pdf" ] || rm -f "$pdf"
+        [ "$(dirname "$file")" != "$SPOOL" ] || rm -f "$file" "${file%.*}.prn"' EXIT
   say() { echo "$(date '+%F %T') $*" >> "$LOG"; }
   case "$type" in
     application/pdf) ;;
     image/jpeg) options+=(-o fit-to-page) ;;
+    image/urf|image/pwg-raster)
+      pdf="$(mktemp "$SPOOL/page.XXXXXX")"
+      "$(dirname "$0")/raster-to-pdf" "$file" "$pdf" 2>>"$LOG" ||
+        { say "refused: damaged $type"; echo "ERROR: Cannot read this file" >&2; exit 1; } ;;
     *) say "refused: cannot print $type"; echo "ERROR: Cannot print this kind of file" >&2; exit 1 ;;
   esac
   [[ "$copies" =~ ^[1-9][0-9]?$ ]] || copies=1
@@ -106,7 +121,7 @@ print_job() {
                                                 $((10#${BASH_REMATCH[2]} / 100)) $((10#${BASH_REMATCH[2]} % 100)))"
   fi
   [[ "$size" =~ ^[A-Za-z0-9._-]+$ ]] && options+=(-o "media=$size")
-  if /usr/bin/lp -d "$QUEUE" -n "$copies" -t "From phone" "${options[@]+"${options[@]}"}" -- "$file" >/dev/null 2>>"$LOG"; then
+  if /usr/bin/lp -d "$QUEUE" -n "$copies" -t "From phone" "${options[@]+"${options[@]}"}" -- "${pdf:-$file}" >/dev/null 2>>"$LOG"; then
     say "printed: $type, $(stat -f %z "$file") bytes, $copies copies, ${size:-standard size}"
   else
     say "failed: lp did not accept the job"; echo "ERROR: The Mac did not accept the job" >&2; exit 1
